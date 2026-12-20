@@ -27,24 +27,27 @@ compress = "github:ZFOURTYONE2716/velo-compress"
 ## Quick start
 
 ```velo
-import "pkg:compress" as z
+import "pkg:compress"
 
-var gz = z.gzip_encode("hello hello hello")     // gzip container
-var back = z.gzip_decode(gz)                    // "hello hello hello"
+var gz = gzip_encode("hello hello hello")       // gzip container
+var back = gzip_decode(gz)                      // "hello hello hello"
 
-var raw = z.deflate_encode(payload)             // raw deflate stream
+var raw = deflate_encode(payload)               // raw deflate stream
 ```
 
 `gzip_decode_or_err` reports the reason a stream was rejected:
 
 ```velo
 var err: [Str] = make_array(1, "")
-var out = z.gzip_decode_or_err(gz, err)
+var out = gzip_decode_or_err(gz, err)
 if len(err[0]) > 0:
     println("bad stream: " + err[0])
 ```
 
 ## Compression
+
+Import the facade without an alias: the names (`gzip_encode`,
+`deflate_encode`, ...) are already unambiguous.
 
 The encoder is a single fixed-Huffman block: matches of 3 to 258 bytes are
 found through a 4096-entry hash table with chained candidates (96 deep) over
