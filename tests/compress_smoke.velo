@@ -1,0 +1,24 @@
+// Round trips: gzip_encode output must decode back, both with the local
+// inflater and (see the shell check) with an independent implementation.
+import "../src/compress.velo"
+
+var texts: [Str] = make_array(0, "")
+push(texts, "")
+push(texts, "a")
+push(texts, "hello hello hello hello hello")
+var big = ""
+var i = 0
+while i < 200:
+    big = big + "the quick brown fox jumps over the lazy dog " + str(i) + "\r\n"
+    i = i + 1
+push(texts, big)
+push(texts, read_file("../src/deflate.velo"))
+
+var t = 0
+while t < len(texts):
+    var enc = gzip_encode(texts[t])
+    var dec = gzip_decode(enc)
+    println("case " + str(t) + " roundtrip " + str(dec == texts[t]) + " " + str(len(texts[t])) + " -> " + str(len(enc)))
+    write_file("../../../probe-tmp/gz/case" + str(t) + ".gz", enc)
+    write_file("../../../probe-tmp/gz/case" + str(t) + ".txt", texts[t])
+    t = t + 1

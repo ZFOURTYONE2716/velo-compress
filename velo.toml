@@ -1,0 +1,6 @@
+[package]
+name = "compress"
+version = "0.1.0"
+description = "Deflate/gzip compression (encoder and decoder), pure Velo."
+type = "lib"
+src = "src"

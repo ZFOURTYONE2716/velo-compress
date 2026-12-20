@@ -1,0 +1,8 @@
+// Deflate/gzip compression, pure Velo: the encoder (deflate.velo) and the
+// decoder (inflate.velo).
+//
+//   var gz = gzip_encode(text)
+//   var back = gzip_decode(gz)
+
+import "inflate.velo"
+import "deflate.velo"

@@ -1,0 +1,199 @@
+// Deflate encoder (RFC 1951), pure Velo.
+//
+// LZ77 matching over a 32 KiB window, emitted as one fixed-Huffman block
+// (BTYPE = 01). Any conforming inflater decodes the output; dynamic Huffman
+// would shrink it further and is a later optimization.
+//
+//   var raw = deflate_encode(data)        // raw deflate stream
+//   var gz = gzip_encode(data)            // gzip container (RFC 1952)
+
+import "inflate.velo"
+
+// --- bit writer (LSB first) ---
+
+// dfwBits writes the low n bits of v, least significant bit first.
+dfn dfwBits(out: [Int], st: [Int], v: Int, n: Int) -> Unit:
+    var i = 0
+    while i < n:
+        st[0] = st[0] | (((v >> i) & 1) << st[1])
+        st[1] = st[1] + 1
+        if st[1] == 8:
+            push(out, st[0])
+            st[0] = 0
+            st[1] = 0
+        i = i + 1
+
+// dfwHuff writes a Huffman code: the code's most significant bit first.
+dfn dfwHuff(out: [Int], st: [Int], code: Int, n: Int) -> Unit:
+    var i = n - 1
+    while i >= 0:
+        dfwBits(out, st, (code >> i) & 1, 1)
+        i = i - 1
+
+// dfwFlush pads the last byte with zero bits.
+dfn dfwFlush(out: [Int], st: [Int]) -> Unit:
+    if st[1] > 0:
+        push(out, st[0])
+        st[0] = 0
+        st[1] = 0
+
+// --- fixed Huffman literal/length codes (RFC 1951 3.2.6) ---
+
+dfn dfwLit(out: [Int], st: [Int], lit: Int) -> Unit:
+    if lit < 144:
+        dfwHuff(out, st, 48 + lit, 8)
+    else:
+        if lit < 256:
+            dfwHuff(out, st, 400 + lit - 144, 9)
+        else:
+            if lit < 280:
+                dfwHuff(out, st, lit - 256, 7)
+            else:
+                dfwHuff(out, st, 192 + lit - 280, 8)
+
+// --- length and distance tables ---
+
+dfn dfwLenBase() -> [Int]:
+    return [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258]
+
+dfn dfwLenExtra() -> [Int]:
+    return [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0]
+
+dfn dfwDistBase() -> [Int]:
+    return [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577]
+
+dfn dfwDistExtra() -> [Int]:
+    return [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13]
+
+// dfwLenIdx is the length-code index for a match length (3..258).
+dfn dfwLenIdx(n: Int) -> Int:
+    var base = dfwLenBase()
+    var i = 28
+    while i >= 0:
+        if n >= base[i]:
+            return i
+        i = i - 1
+    return 0
+
+// dfwDistIdx is the distance-code index for a distance (1..32768).
+dfn dfwDistIdx(d: Int) -> Int:
+    var base = dfwDistBase()
+    var i = 29
+    while i >= 0:
+        if d >= base[i]:
+            return i
+        i = i - 1
+    return 0
+
+// --- LZ77 ---
+
+const DFW_WINDOW = 32768
+const DFW_HASH = 4096
+const DFW_CHAIN = 96
+const DFW_MIN = 3
+const DFW_MAX = 258
+
+dfn dfwHash3(s: Str, at: Int) -> Int:
+    if at + 2 >= len(s):
+        return 0 - 1
+    return ((s[at] * 31 + s[at + 1]) * 31 + s[at + 2]) % DFW_HASH
+
+// deflate_encode compresses data into a raw deflate stream.
+dfn deflate_encode(data: Str) -> Str:
+    var out: [Int] = make_array(0, 0)
+    var st: [Int] = make_array(2, 0)
+    // one final block with fixed Huffman codes
+    dfwBits(out, st, 1, 1)
+    dfwBits(out, st, 1, 2)
+    var head = make_array(DFW_HASH, 0 - 1)
+    var prev = make_array(DFW_WINDOW, 0 - 1)
+    var n = len(data)
+    var i = 0
+    while i < n:
+        var bestLen = 0
+        var bestDist = 0
+        var h = dfwHash3(data, i)
+        if h >= 0:
+            var cand = head[h]
+            var chain = 0
+            while cand >= 0 and chain < DFW_CHAIN:
+                var dist = i - cand
+                if dist <= 0 or dist > DFW_WINDOW:
+                    cand = 0 - 1
+                else:
+                    var maxLen = n - i
+                    if maxLen > DFW_MAX:
+                        maxLen = DFW_MAX
+                    var ml = 0
+                    while ml < maxLen and data[cand + ml] == data[i + ml]:
+                        ml = ml + 1
+                    if ml > bestLen:
+                        bestLen = ml
+                        bestDist = dist
+                    cand = prev[cand % DFW_WINDOW]
+                    chain = chain + 1
+        if bestLen >= DFW_MIN:
+            var li = dfwLenIdx(bestLen)
+            var lb = dfwLenBase()
+            dfwLit(out, st, 257 + li)
+            dfwBits(out, st, bestLen - lb[li], dfwLenExtra()[li])
+            var di = dfwDistIdx(bestDist)
+            var db = dfwDistBase()
+            dfwHuff(out, st, di, 5)
+            dfwBits(out, st, bestDist - db[di], dfwDistExtra()[di])
+            var k = 0
+            while k < bestLen:
+                var hh = dfwHash3(data, i + k)
+                if hh >= 0:
+                    prev[(i + k) % DFW_WINDOW] = head[hh]
+                    head[hh] = i + k
+                k = k + 1
+            i = i + bestLen
+        else:
+            dfwLit(out, st, data[i])
+            if h >= 0:
+                prev[i % DFW_WINDOW] = head[h]
+                head[h] = i
+            i = i + 1
+    dfwLit(out, st, 256)
+    dfwFlush(out, st)
+    return str_from_bytes(out)
+
+// gzip_encode wraps deflate output in the gzip container (RFC 1952).
+dfn gzip_encode(data: Str) -> Str:
+    var out: [Int] = make_array(0, 0)
+    push(out, 31)
+    push(out, 139)
+    push(out, 8)
+    push(out, 0)
+    var i = 0
+    while i < 4:
+        push(out, 0)
+        i = i + 1
+    push(out, 0)
+    push(out, 255)
+    var body = deflate_encode(data)
+    var j = 0
+    while j < len(body):
+        push(out, body[j])
+        j = j + 1
+    var crc = gzbCrc32(str_to_ints(data))
+    i = 0
+    while i < 4:
+        push(out, (crc >> (i * 8)) & 255)
+        i = i + 1
+    var n = len(data)
+    i = 0
+    while i < 4:
+        push(out, (n >> (i * 8)) & 255)
+        i = i + 1
+    return str_from_bytes(out)
+
+// str_to_ints widens a string to its byte values.
+dfn str_to_ints(s: Str) -> [Int]:
+    var out: [Int] = make_array(0, 0)
+    var i = 0
+    while i < len(s):
+        push(out, s[i])
+        i = i + 1
+    return out
