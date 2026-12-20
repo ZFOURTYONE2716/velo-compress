@@ -1,0 +1,9 @@
+// zlib round trip plus the adler32 checksum.
+import "../src/compress.velo"
+
+var text = "zlib payload zlib payload zlib payload 1234567890"
+var packed = zlib_encode(text)
+println("packed " + str(len(packed)) + " back " + str(zlib_decode(packed) == text))
+println(zlib_decode("not a zlib stream"))
+var ad = adler32([104, 101, 108, 108, 111])
+println("adler hello " + str(ad))

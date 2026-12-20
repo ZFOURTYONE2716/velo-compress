@@ -1,0 +1,92 @@
+// zlib container (RFC 1950) on top of the deflate codec: a two-byte header,
+// the deflate stream, and an Adler-32 trailer. PNG uses this framing.
+//
+//   var packed = zlib_encode(payload)
+//   var back = zlib_decode(packed)
+
+import "inflate.velo"
+import "deflate.velo"
+
+const ZLIB_ADLER_BASE = 65521
+
+// adler32 is the zlib checksum over a byte list.
+dfn adler32(data: [Int]) -> Int:
+    var a = 1
+    var b = 0
+    var i = 0
+    while i < len(data):
+        a = (a + data[i]) % ZLIB_ADLER_BASE
+        b = (b + a) % ZLIB_ADLER_BASE
+        i = i + 1
+    return (b << 16) | a
+
+// zlib_encode wraps a deflate stream in the zlib container.
+dfn zlib_encode(data: Str) -> Str:
+    var out: [Int] = make_array(0, 0)
+    push(out, 120)          // CMF: deflate, 32 KiB window
+    push(out, 156)          // FLG: default compression, (120*256+156) % 31 == 0
+    var body = deflate_encode(data)
+    var i = 0
+    while i < len(body):
+        push(out, body[i])
+        i = i + 1
+    var raw: [Int] = make_array(0, 0)
+    var j = 0
+    while j < len(data):
+        push(raw, data[j])
+        j = j + 1
+    var ad = adler32(raw)
+    i = 3
+    while i >= 0:
+        push(out, (ad >> (i * 8)) & 255)
+        i = i - 1
+    return str_from_bytes(out)
+
+// zlib_decode_or_err inflates a zlib stream and reports errors in err[0].
+dfn zlib_decode_or_err(data: Str, err: [Str]) -> Str:
+    var empty: [Int] = make_array(0, 0)
+    if len(data) < 6:
+        err[0] = "zlib: input too short"
+        return ""
+    var b: [Int] = make_array(0, 0)
+    var i = 0
+    while i < len(data):
+        push(b, data[i])
+        i = i + 1
+    if b[0] & 15 != 8:
+        err[0] = "zlib: unsupported compression method"
+        return ""
+    if ((b[0] << 8) | b[1]) % 31 != 0:
+        err[0] = "zlib: bad header check"
+        return ""
+    if b[1] & 32 != 0:
+        err[0] = "zlib: preset dictionary not supported"
+        return ""
+    var ist = make_array(4, 0)
+    ist[0] = 2
+    var out: [Int] = make_array(0, 0)
+    while true:
+        var bfinal = gzbReadBits(b, ist, 1)
+        var btype = gzbReadBits(b, ist, 2)
+        if ist[3] != 0 or btype == 3:
+            err[0] = "zlib: corrupt deflate stream"
+            return ""
+        if not gzbBlock(b, ist, out, btype):
+            err[0] = "zlib: corrupt deflate stream"
+            return ""
+        if bfinal != 0:
+            break
+    var want = 0
+    var k = len(b) - 4
+    while k < len(b):
+        want = (want << 8) | b[k]
+        k = k + 1
+    if (adler32(out) & 4294967295) != (want & 4294967295):
+        err[0] = "zlib: adler32 mismatch"
+        return ""
+    return str_from_bytes(out)
+
+// zlib_decode returns the inflated text, or "" on any error.
+dfn zlib_decode(data: Str) -> Str:
+    var err = make_array(1, "")
+    return zlib_decode_or_err(data, err)

@@ -6,3 +6,4 @@
 
 import "inflate.velo"
 import "deflate.velo"
+import "zlib.velo"
