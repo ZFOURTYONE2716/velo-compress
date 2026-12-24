@@ -1,6 +1,6 @@
 # compress
 
-Deflate and gzip compression for Velocode, implemented in pure Velo with no
+Deflate and gzip compression for Velocodex, implemented in pure Velo with no
 compiler intrinsics beyond the standard library.
 
 The encoder emits a valid deflate stream (LZ77 over a 32 KiB window, fixed
@@ -65,10 +65,10 @@ is a later optimization - the stream format does not change.
 
 ## Requirements
 
-Velocode with the standard library.
+Velocodex with the standard library.
 
 ## Testing
 
 ```sh
-velocode run tests/compress_smoke.velo
+velocodex run tests/compress_smoke.velo
 ```
