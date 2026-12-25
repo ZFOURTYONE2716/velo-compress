@@ -21,7 +21,7 @@ decodes here.
 ```toml
 # your project's velo.toml
 [dependencies]
-compress = "github:ZFOURTYONE2716/velo-compress"
+compress = "github:velocodex-dev/velo-compress"
 ```
 
 ## Quick start
